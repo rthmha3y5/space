@@ -368,45 +368,63 @@ function resize(){
   W=wrap.clientWidth;H=wrap.clientHeight;
   canvas.width=W;canvas.height=H;
   CX=W/2;
-  // On mobile, center vertically more precisely
   CY=H/2+H*.02;
-  // Scale so outermost orbit fits with margin
-  // Neptune orbit=550 (in design units), canvas half-width should fit it
-  const isMobile=W<600;
-  SC=isMobile ? (W/2*.88)/550 : W/1100;
+  // SC_orbit: scales orbit radii so Neptune (550 units) fits with margin
+  SC=Math.min(W,H*2.4)/(1100);
+  // Minimum planet size multiplier — on narrow screens planets must stay readable
+  // We boost planet radii so smallest planet (Mercury r=4.2) is at least 3px
 }
 
-function pxy(p,a){return{x:CX+p.orbit*Math.cos(a)*SC,y:CY+p.orbit*Math.sin(a)*.35*SC}}
+// Minimum rendered planet radius in px
+const MIN_PR=3.5;
+// Planet radius in pixels: never let it shrink below MIN_PR
+function pr(p){ return Math.max(MIN_PR, p.r*SC); }
 
-function drawSun(){
-  sunPulse+=.018;
-  const pulse=Math.sin(sunPulse)*.04+1;
-  // outer corona
-  for(let i=4;i>0;i--){
-    const gr=ctx.createRadialGradient(CX,CY,0,CX,CY,70*SC*pulse*(i/4));
-    gr.addColorStop(0,`rgba(255,210,60,${.055/i})`);gr.addColorStop(1,'rgba(255,180,0,0)');
-    ctx.beginPath();ctx.arc(CX,CY,70*SC*pulse*(i/4),0,Math.PI*2);ctx.fillStyle=gr;ctx.fill();
-  }
-  // body
-  const sg=ctx.createRadialGradient(CX-7*SC,CY-7*SC,1,CX,CY,26*SC*pulse);
-  sg.addColorStop(0,'#fffef0');sg.addColorStop(.3,'#ffe840');sg.addColorStop(.65,'#ff9800');sg.addColorStop(1,'rgba(255,60,0,0)');
-  ctx.beginPath();ctx.arc(CX,CY,26*SC*pulse,0,Math.PI*2);ctx.fillStyle=sg;ctx.fill();
-  // label
-  if(showLabels){
-    ctx.fillStyle='rgba(255,240,160,.65)';ctx.textAlign='center';
-    ctx.font=`${Math.max(8,10*SC)}px 'Exo 2',sans-serif`;
-    ctx.fillText('Нар',CX,CY-30*SC);
-  }
+// Orbit vertical squish — adapt to canvas aspect so orbits don't clip vertically
+function orbitVScale(){
+  // At 1100px wide canvas uses 0.35. On narrow/tall screens we need less squish.
+  const aspect=W/H; // narrow=small, wide=large
+  // clamp between 0.28 (very narrow) and 0.42 (wide)
+  return Math.min(0.42, Math.max(0.28, aspect*0.35));
+}
+
+function pxy(p,a){
+  const vy=orbitVScale();
+  return{x:CX+p.orbit*Math.cos(a)*SC, y:CY+p.orbit*Math.sin(a)*vy*SC};
 }
 
 function drawOrbit(p,i){
-  ctx.save();ctx.translate(CX,CY);ctx.scale(1,.35);
+  const vy=orbitVScale();
+  ctx.save();ctx.translate(CX,CY);ctx.scale(1,vy);
   ctx.beginPath();ctx.arc(0,0,p.orbit*SC,0,Math.PI*2);
   const hi=hovered===i||selected===i;
   ctx.strokeStyle=hi?'rgba(72,160,255,.42)':'rgba(72,160,255,.09)';
   ctx.lineWidth=hi?1.2:.5;
   if(!hi)ctx.setLineDash([3,7]);
   ctx.stroke();ctx.setLineDash([]);ctx.restore();
+}
+
+function drawSun(){
+  sunPulse+=.018;
+  const pulse=Math.sin(sunPulse)*.04+1;
+  const sr=Math.max(14, 26*SC)*pulse; // sun body radius, min 14px
+  // outer corona
+  for(let i=4;i>0;i--){
+    const gr=ctx.createRadialGradient(CX,CY,0,CX,CY,sr*2.7*(i/4));
+    gr.addColorStop(0,`rgba(255,210,60,${.055/i})`);gr.addColorStop(1,'rgba(255,180,0,0)');
+    ctx.beginPath();ctx.arc(CX,CY,sr*2.7*(i/4),0,Math.PI*2);ctx.fillStyle=gr;ctx.fill();
+  }
+  // body
+  const sg=ctx.createRadialGradient(CX-sr*.27,CY-sr*.27,1,CX,CY,sr);
+  sg.addColorStop(0,'#fffef0');sg.addColorStop(.3,'#ffe840');sg.addColorStop(.65,'#ff9800');sg.addColorStop(1,'rgba(255,60,0,0)');
+  ctx.beginPath();ctx.arc(CX,CY,sr,0,Math.PI*2);ctx.fillStyle=sg;ctx.fill();
+  // label
+  if(showLabels){
+    const fs=Math.max(9,10*SC);
+    ctx.fillStyle='rgba(255,240,160,.65)';ctx.textAlign='center';
+    ctx.font=`${fs}px 'Exo 2',sans-serif`;
+    ctx.fillText('Нар',CX,CY-sr-5);
+  }
 }
 
 function drawTrail(i){
@@ -422,7 +440,7 @@ function drawTrail(i){
 }
 
 function drawPlanet(p,i,ang){
-  const{x,y}=pxy(p,ang);const r=p.r*SC;
+  const{x,y}=pxy(p,ang);const r=pr(p);
   const hi=hovered===i,sel=selected===i;
 
   // Saturn ring back
@@ -500,17 +518,18 @@ function drawPlanet(p,i,ang){
   // selection dashed ring
   if(sel){
     ctx.save();
-    ctx.beginPath();ctx.arc(x,y,r+5*SC,0,Math.PI*2);
+    ctx.beginPath();ctx.arc(x,y,r+Math.max(4,5*SC),0,Math.PI*2);
     ctx.strokeStyle='#48a8ff';ctx.lineWidth=1.4;ctx.setLineDash([5,4]);ctx.stroke();
     ctx.setLineDash([]);ctx.restore();
   }
 
-  // label
+  // label — always at least 9px, offset by actual rendered radius
   if(showLabels){
+    const fs=Math.max(9, 10*SC);
     ctx.textAlign='center';
-    ctx.font=`${Math.max(8.5,10*SC)}px 'Exo 2',sans-serif`;
-    ctx.fillStyle=hi||sel?'#fff':'rgba(175,210,245,.75)';
-    ctx.fillText(p.name,x,y-r-7*SC);
+    ctx.font=`${fs}px 'Exo 2',sans-serif`;
+    ctx.fillStyle=hi||sel?'#fff':'rgba(175,210,245,.78)';
+    ctx.fillText(p.name,x,y-r-Math.max(5,7*SC));
   }
 
   return{x,y,r,planet:p,idx:i};
